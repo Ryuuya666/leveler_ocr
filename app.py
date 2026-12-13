@@ -221,9 +221,9 @@ if st.session_state.extracted_df is not None:
                     r.get("反り", ""), yori_val, r.get("カット断面", ""),
                     r.get("U字", ""), r.get("レベラー前断面", ""), r.get("うねり", ""),
                     r.get("ルーパー", ""), r.get("ビニール前", ""),
-                    r.get("エンド処理", "仕掛"), 0, r.get("板", "")
+                    r.get("エンド処理", "仕掛"), r.get("板", "")
                 ]
-                sheet1.update(f"A{next_row}:AG{next_row}", [row_33], value_input_option="USER_ENTERED")
+                sheet1.update(f"A{next_row}:AF{next_row}", [row_33], value_input_option="USER_ENTERED")
                 next_row += 1
 
             st.balloons()
