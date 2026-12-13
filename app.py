@@ -19,11 +19,13 @@ SHEET_NAME = st.secrets.get("SHEET_NAME", "Form_Responses")
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 def get_sheet():
-    scopes = ['https://googleapis.com']
+    scopes = ['https://googleapis.com/auth/spreadsheets']
     creds_dict = dict(st.secrets["gcp_service_account"])
+    creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     gc = gspread.authorize(creds)
     return gc.open_by_key(SPREADSHEET_ID).worksheet(SHEET_NAME)
+
 
 # 棚番マスター（自動補完用）
 TANA_MASTER = {
