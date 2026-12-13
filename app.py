@@ -10,7 +10,7 @@ from google.oauth2.service_account import Credentials
 
 # --- 1. ページ設定 ---
 st.set_page_config(page_title="圧下記録 写メ転記", layout="centered")
-st.title("📸 圧下記録 写メ自動転記")
+st.title("圧下記録 自動転記")
 
 # --- 2. Secrets（鍵情報）の読み込み ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
