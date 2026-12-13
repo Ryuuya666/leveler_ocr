@@ -107,7 +107,7 @@ if uploaded_file and target_date_str:
             """
             response = client.models.generate_content(
                 model='gemini-2.5-flash',
-                contents=,
+                contents= ,
                 config=types.GenerateContentConfig(response_mime_type="application/json")
             )
             rows_data = json.loads(response.text)
