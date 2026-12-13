@@ -3,29 +3,28 @@ from google import genai
 from google.genai import types
 from PIL import Image
 import json
+import datetime
 import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
 
-# --- 1. ページ設定（スマホ画面で見やすく） ---
+# --- 1. ページ設定 ---
 st.set_page_config(page_title="圧下記録 写メ転記", layout="centered")
 st.title("📸 圧下記録 写メ自動転記")
 
 # --- 2. Secrets（鍵情報）の読み込み ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 SPREADSHEET_ID = st.secrets["SPREADSHEET_ID"]
-SHEET_NAME = st.secrets.get("SHEET_NAME", "Form_Responses")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 def get_sheet():
-    scopes = ['https://www.googleapis.com/auth/spreadsheets']
+    scopes = ['https://www.' + 'https://googleapis.com']
     creds_dict = dict(st.secrets["gcp_service_account"])
     creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     gc = gspread.authorize(creds)
-    return gc.open_by_key(SPREADSHEET_ID).worksheet(SHEET_NAME)
-
+    return gc.open_by_key(SPREADSHEET_ID).get_worksheet(0)
 
 # 棚番マスター（自動補完用）
 TANA_MASTER = {
@@ -48,29 +47,32 @@ TANA_MASTER = {
     ("316", "2B", "1.2", "1000"): "K983", ("316", "2B", "1", "1000"): "K985",
 }
 
-# --- 3. スマホ操作UI ---
-col1, col2 = st.columns(2)
-with col1:
-    target_date_str = st.text_input("記録表の日付 (例: 12/10)", value="12/10")
-with col2:
-    sheet_date_str = st.text_input("シート記録日 (YYYY-MM-DD)", value="2026-12-10")
+# --- 3. スマホ操作UI（カレンダー1つに統合） ---
+selected_date = st.date_input("記録日を選択（カレンダー）", value=datetime.date.today())
+
+# 記録表検索用の日付（例: 12/11 ※ゼロ埋めなし）と、シート記録用の日付（例: 2026/12/11）を自動生成
+target_date_str = f"{selected_date.month}/{selected_date.day}"
+sheet_date_str = selected_date.strftime("%Y/%m/%d")
+
+st.caption(f"🔍 記録表から「{target_date_str}」を抽出し、シートに「{sheet_date_str}」として転記します")
 
 uploaded_file = st.file_uploader("記録表を写メる・選ぶ", type=["jpg", "jpeg", "png"])
 
 if "extracted_df" not in st.session_state:
     st.session_state.extracted_df = None
 
-if uploaded_file and target_date_str:
+if uploaded_file:
     image = Image.open(uploaded_file)
     st.image(image, caption="送信画像", use_container_width=True)
 
-    if st.button("① 写メから指定日のデータを読み取る", type="primary", use_container_width=True):
+    if st.button(f"① 写メから「{target_date_str}」のデータを読み取る", type="primary", use_container_width=True):
         with st.spinner("手書き数値と症状を解析中..."):
             prompt = f"""
-            この手書きの「圧下・歪み記録表」から、記録日が「{target_date_str}」の行データのみをすべて抽出してください。
-            紙の上部にある共通情報（鋼種、仕上、板厚、幅、商社、コイル番号、メーカー、傾斜値など）も全行に引き継いでください。
+            この手書きの「圧下・歪み記録表」から、記録日が「{target_date_str}」の列（または行）データのみをすべて抽出してください。
+            紙の上部にある共通情報（鋼種、仕上、板厚、幅、商社、コイル番号、メーカー、傾斜値など）も全データに引き継いでください。
             手書きの「.2」は「0.2」、「-.3」は「-0.3」のように正確な数値表記に直してください。マイナス符号（-）の見落としに細心の注意を払ってください。
             仕上げの「No4」や「No.4」は「№4」に統一してください。
+            斜線「/」のみの項目は「なし」としてください。
             出力は以下のJSONリスト形式のみにしてください。
 
             [
@@ -109,7 +111,7 @@ if uploaded_file and target_date_str:
             """
             response = client.models.generate_content(
                 model='gemini-3.5-flash-lite',
-                contents= [ prompt , image ],
+                contents=(prompt, image),
                 config=types.GenerateContentConfig(response_mime_type="application/json")
             )
             rows_data = json.loads(response.text)
@@ -127,7 +129,7 @@ if st.session_state.extracted_df is not None:
     if st.button("③ スプレッドシートに転記確定", type="primary", use_container_width=True):
         with st.spinner("シートへ書き込み中..."):
             sheet = get_sheet()
-            records = edited_df.to_dict(orient="records")
+            records = edited_df.fillna("").to_dict(orient="records")
             for r in records:
                 coil_no = str(r.get("コイル番号", "")).strip()
                 last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
