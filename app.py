@@ -19,7 +19,7 @@ SHEET_NAME = st.secrets.get("SHEET_NAME", "Form_Responses")
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 def get_sheet():
-    scopes = ['https://googleapis.com/auth/spreadsheets']
+    scopes = ['https://www.googleapis.com/auth/spreadsheets']
     creds_dict = dict(st.secrets["gcp_service_account"])
     creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
