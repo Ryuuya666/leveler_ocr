@@ -19,45 +19,55 @@ SPREADSHEET_ID = st.secrets["SPREADSHEET_ID"]
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-def get_sheet():
+def get_spreadsheet():
     scopes = ["".join(["https://www.", "googleapis", ".com/auth/spreadsheets"])]
     creds_dict = dict(st.secrets["gcp_service_account"])
     creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     gc = gspread.authorize(creds)
-    return gc.open_by_key(SPREADSHEET_ID).get_worksheet(0)
+    return gc.open_by_key(SPREADSHEET_ID)
+
+def load_tana_master_from_sheet2(ss):
+    """スプレッドシートの2ページ目から棚番一覧をリアルタイムで読み込む"""
+    tana_map = {}
+    try:
+        sheet2 = ss.get_worksheet(1)
+        rows = sheet2.get_all_values()
+        for row in rows:
+            # 2ページ目の列構成: D列(index 3)=棚番, E列(4)=鋼種, F列(5)=仕上, G列(6)=板厚, H列(7)=幅
+            if len(row) >= 8:
+                tana = str(row[3]).strip()
+                steel = str(row[4]).strip()
+                finish = str(row[5]).strip()
+                thick = str(row[6]).strip()
+                width = str(row[7]).strip()
+                # 棚番がJまたはKで始まる有効な行のみ登録
+                if tana and (tana.startswith("J") or tana.startswith("K")):
+                    # 板厚の表記ゆれ（1.0 と 1 など）を吸収
+                    thick_norm = str(float(thick)) if thick.replace(".", "", 1).isdigit() else thick
+                    if thick_norm.endswith(".0"):
+                        thick_norm = thick_norm[:-2]
+                    tana_map[(steel, finish, thick_norm, width)] = tana
+    except Exception as e:
+        st.warning(f"2ページ目の棚番一覧読み込み中に警告: {e}")
+    return tana_map
 
 # マスターリスト（Googleフォーム準拠）
 SHOSHA_LIST = ["月星", "ナス", "NS", "阪和", "山伸", "東邦"]
 MAKER_LIST = ["山口周南", "日鉄鹿島", "JFE(西宮)", "冶金川崎", "JFE(千葉)"]
 
-# 棚番マスター（自動補完用）
-TANA_MASTER = {
-    ("430", "№4", "0.8", "1000"): "J905", ("430", "№4", "1", "1000"): "J914",
-    ("430", "№4", "1.2", "1000"): "J917", ("430", "№4", "1.5", "1000"): "J919",
-    ("430", "№4", "2", "1000"): "J921", ("430D", "№4", "0.9", "1000"): "J932",
-    ("430", "2B", "0.6", "1000"): "J950", ("430", "2B", "0.8", "1000"): "J951",
-    ("430", "2B", "1", "1000"): "J953", ("430", "2B", "1.2", "1000"): "J955",
-    ("430", "2B", "1.5", "1000"): "J957", ("430", "2B", "2", "1000"): "J959",
-    ("430", "HL", "0.8", "1000"): "J970", ("430", "MD", "0.8", "1000"): "J990",
-    ("430", "MD", "1", "1000"): "J992", ("430", "MD", "1.2", "1000"): "J994",
-    ("430", "MD", "1.5", "1000"): "J996", ("430", "MD", "2", "1000"): "J998",
-    ("304", "№4", "0.8", "1000"): "K903", ("304", "№4", "1", "1000"): "K907",
-    ("304", "№4", "1.2", "1000"): "K911", ("304", "№4", "1.5", "1000"): "K917",
-    ("304", "№4", "2", "1000"): "K919", ("304", "2B", "1", "1000"): "K928",
-    ("304", "2B", "1.2", "1000"): "K930", ("304", "2B", "1.5", "1000"): "K933",
-    ("304", "2B", "2", "1000"): "K937", ("304", "BA", "1", "1000"): "K953",
-    ("304", "BA", "1.2", "1000"): "K955", ("304", "BA", "1.5", "1000"): "K960",
-    ("304", "BA", "2", "1000"): "K964", ("304", "#400", "1.2", "1000"): "K971",
-    ("316", "2B", "1.2", "1000"): "K983", ("316", "2B", "1", "1000"): "K985",
-}
-
 def clean_coil_no(raw_coil):
-    """コイル番号の先頭に商社名（NS, 月星, ナス等）が付いていたら除去する"""
+    """コイル番号の先頭に商社名（誤読含む）が付いていたら除去する"""
     s = str(raw_coil).strip()
-    # 先頭の商社名＋スペース（または直接連結）を除去
-    pattern = r"^(月星|ナス|NS|阪和|山伸|東邦|ﾅｽ|ﾄｳﾎｳ)\s*"
+    pattern = r"^(月星|ナス|NS|阪和|山伸|東邦|栗野|ﾅｽ|ﾄｳﾎｳ)\s*"
     return re.sub(pattern, "", s, flags=re.IGNORECASE).strip()
+
+def normalize_thick(val):
+    s = str(val).strip()
+    if s.replace(".", "", 1).isdigit():
+        f = float(s)
+        return str(int(f)) if f.is_integer() else str(f)
+    return s
 
 # --- 3. スマホ操作UI ---
 selected_date = st.date_input("記録日を選択（カレンダー）", value=datetime.date.today())
@@ -84,14 +94,15 @@ if uploaded_file:
             同じ日付「{target_date_str}」の中に「1回目」「2回目」「3回目」…と複数の試行（縦列）が書かれている場合は、絶対に1つにまとめず、試行回数ごとに別々のJSONオブジェクト（別行）に分けて出力してください。
 
             【重要ルール2：コイル番号と商社の分離】
-            - 記録表の「コイル番号」欄には、先頭に商社名（例：「NS K6AS 095A」「月星 12345」「ナス 67890」）が一緒に書かれています。
-            - 先頭の商社名部分は「商社」欄へ入れ、「コイル番号」欄には**商社名を除いた純粋なコイル番号のみ（例：「K6AS 095A」）**を出力してください。
+            - 記録表の「コイル番号」欄には、先頭に商社名（例：「NS K6AS 095A」「月星 12345」「東邦 2937 901 KJ」）が一緒に書かれています。
+            - 先頭の商社名部分は「商社」欄へ入れ、「コイル番号」欄には**商社名を除いた純粋なコイル番号のみ**を出力してください。
             - 商社は次の6つの中から最も近い正式名称に変換してください: {SHOSHA_LIST}
             - メーカーは次の5つの中から最も近い正式名称に変換してください（例：かしま/鹿島→日鉄鹿島、周南/山口→山口周南、西宮→JFE(西宮)、川崎→冶金川崎、千葉→JFE(千葉)）: {MAKER_LIST}
 
-            【重要ルール3：行ズレの厳禁】
+            【重要ルール3：行ズレの厳禁と表記ルール】
             左端にある項目名（5番〜1番の圧下、傾斜値、耳波1番、耳波5番、膨らみ、反り、寄り、カット断面、U字、レベラー前断面、うねり、ルーパー、ビニール前、OK判定）の横の罫線を正確にたどり、上下の行と絶対にズレないように読み取ってください。
             - 圧下調整の欄は上から順に「5番、4番、3番、2番、1番」の並びになっていることが多いので、左端の番号ラベルを必ず確認して対応する「圧下1」〜「圧下5」に入れてください。
+            - 「寄り」欄の「1-8」や「1-1」などの表記は、日付ではなく「1番8ミリ」「1番1ミリ」のようにミリ表記にしてください。
             - 斜線「/」のみのマスは「なし」としてください。
             - 手書きの「.2」は「0.2」、「-.3」は「-0.3」のように正確な数値表記にし、マイナス符号（-）を見落とさないでください。
             - 仕上げの「No4」「No.4」は「№4」に統一してください。
@@ -174,11 +185,13 @@ if st.session_state.extracted_df is not None:
     edited_df = st.data_editor(df, num_rows="dynamic")
 
     if st.button("③ スプレッドシートの下段に新規転記", type="primary", use_container_width=True):
-        with st.spinner("シートの最終行の下へ新規書き込み中..."):
-            sheet = get_sheet()
+        with st.spinner("2ページ目の棚番一覧を照合して転記中..."):
+            ss = get_spreadsheet()
+            sheet1 = ss.get_worksheet(0)
+            tana_master = load_tana_master_from_sheet2(ss)
+
             records = edited_df.fillna("").to_dict(orient="records")
-            
-            existing_col_b = sheet.col_values(2)
+            existing_col_b = sheet1.col_values(2)
             next_row = len(existing_col_b) + 1
 
             for r in records:
@@ -186,9 +199,16 @@ if st.session_state.extracted_df is not None:
                 last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
                 steel = str(r.get("鋼種", "")).strip()
                 finish = str(r.get("仕上", "")).strip()
-                thick = str(r.get("板厚", "")).strip()
+                thick = normalize_thick(r.get("板厚", ""))
                 width = str(r.get("幅", "1000")).strip() or "1000"
-                tana = TANA_MASTER.get((steel, finish, thick, width), "")
+
+                # 2ページ目の棚番一覧から自動補完
+                tana = tana_master.get((steel, finish, thick, width), "")
+
+                # 寄り欄が日付に変換されるのを防ぐため文字列として明示
+                yori_val = str(r.get("寄り", "")).strip()
+                if yori_val and re.match(r"^\d+[-/]\d+$", yori_val):
+                    yori_val = "'" + yori_val
 
                 row_33 = [
                     last3, steel, finish, thick, width,
@@ -198,14 +218,14 @@ if st.session_state.extracted_df is not None:
                     r.get("圧下4", ""), r.get("圧下5", ""),
                     r.get("傾斜値_出側", ""), r.get("傾斜値_入側", ""),
                     r.get("耳波1番", ""), r.get("耳波5番", ""), r.get("膨らみ", ""),
-                    r.get("反り", ""), r.get("寄り", ""), r.get("カット断面", ""),
+                    r.get("反り", ""), yori_val, r.get("カット断面", ""),
                     r.get("U字", ""), r.get("レベラー前断面", ""), r.get("うねり", ""),
                     r.get("ルーパー", ""), r.get("ビニール前", ""),
                     r.get("エンド処理", "仕掛"), 0, r.get("板", "")
                 ]
-                sheet.update(f"A{next_row}:AG{next_row}", [row_33], value_input_option="USER_ENTERED")
+                sheet1.update(f"A{next_row}:AG{next_row}", [row_33], value_input_option="USER_ENTERED")
                 next_row += 1
 
             st.balloons()
-            st.success(f"{len(records)}行をスプレッドシートの最終行へ新規追加しました！")
+            st.success(f"{len(records)}行を棚番自動補完付きで転記しました！")
             st.session_state.extracted_df = None
