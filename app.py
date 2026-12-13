@@ -10,7 +10,7 @@ from google.oauth2.service_account import Credentials
 
 # --- 1. ページ設定 ---
 st.set_page_config(page_title="圧下記録 写メ転記", layout="centered")
-st.title("圧下記録 自動転記")
+st.title("📸 圧下記録 写メ自動転記")
 
 # --- 2. Secrets（鍵情報）の読み込み ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -47,14 +47,12 @@ TANA_MASTER = {
     ("316", "2B", "1.2", "1000"): "K983", ("316", "2B", "1", "1000"): "K985",
 }
 
-# --- 3. スマホ操作UI（カレンダー1つに統合） ---
+# --- 3. スマホ操作UI ---
 selected_date = st.date_input("記録日を選択（カレンダー）", value=datetime.date.today())
-
-# 記録表検索用の日付（例: 12/11 ※ゼロ埋めなし）と、シート記録用の日付（例: 2026/12/11）を自動生成
 target_date_str = f"{selected_date.month}/{selected_date.day}"
 sheet_date_str = selected_date.strftime("%Y/%m/%d")
 
-st.caption(f"🔍 記録表から「{target_date_str}」を抽出し、シートに「{sheet_date_str}」として転記します")
+st.caption(f"🔍 記録表から「{target_date_str}」の列をすべて抽出し、「{sheet_date_str}」として下段に追記します")
 
 uploaded_file = st.file_uploader("記録表を写メる・選ぶ", type=["jpg", "jpeg", "png"])
 
@@ -66,46 +64,53 @@ if uploaded_file:
     st.image(image, caption="送信画像", use_container_width=True)
 
     if st.button(f"① 写メから「{target_date_str}」のデータを読み取る", type="primary", use_container_width=True):
-        with st.spinner("手書き数値と症状を解析中..."):
+        with st.spinner("手書き数値と症状を1列ずつ解析中..."):
             prompt = f"""
-            この手書きの「圧下・歪み記録表」から、記録日が「{target_date_str}」の列（または行）データのみをすべて抽出してください。
-            紙の上部にある共通情報（鋼種、仕上、板厚、幅、商社、コイル番号、メーカー、傾斜値など）も全データに引き継いでください。
-            手書きの「.2」は「0.2」、「-.3」は「-0.3」のように正確な数値表記に直してください。マイナス符号（-）の見落としに細心の注意を払ってください。
-            仕上げの「No4」や「No.4」は「№4」に統一してください。
-            斜線「/」のみの項目は「なし」としてください。
+            この手書きの「圧下・歪み記録表」から、記録日が「{target_date_str}」の縦列データをすべて抽出してください。
+
+            【重要ルール1：複数回の分離】
+            同じ日付「{target_date_str}」の中に「1回目」「2回目」「3回目」…と複数の試行（縦列）が書かれている場合は、絶対に1つにまとめず、試行回数ごとに別々のJSONオブジェクト（別行）に分けて出力してください。
+
+            【重要ルール2：行ズレの厳禁】
+            左端にある項目名（5番〜1番の圧下、傾斜値、耳波1番、耳波5番、膨らみ、反り、寄り、カット断面、U字、レベラー前断面、うねり、ルーパー、ビニール前、OK判定）の横の罫線を正確にたどり、上下の行と絶対にズレないように読み取ってください。
+            - 圧下調整の欄は上から順に「5番、4番、3番、2番、1番」の並びになっていることが多いので、左端の番号ラベルを必ず確認して対応する「圧下1」〜「圧下5」に入れてください。
+            - 斜線「/」のみのマスは「なし」としてください。
+            - 手書きの「.2」は「0.2」、「-.3」は「-0.3」のように正確な数値表記にし、マイナス符号（-）を見落とさないでください。
+            - 仕上げの「No4」「No.4」は「№4」に統一してください。
+
             出力は以下のJSONリスト形式のみにしてください。
 
             [
               {{
-                "鋼種": "304や430など",
-                "仕上": "2B, №4, MD, BAなど",
-                "板厚": "1.5など",
+                "鋼種": "304や430など（上部共通欄から取得）",
+                "仕上": "2B, №4, MD, BAなど（上部共通欄から取得）",
+                "板厚": "1.5など（上部共通欄から取得）",
                 "幅": "記載なければ1000",
-                "商社": "山伸, 阪和, NS, ナスなど",
-                "コイル番号": "記載通り",
-                "メーカー": "記載通り",
+                "商社": "山伸, 阪和, NS, ナスなど（上部共通欄から取得）",
+                "コイル番号": "記載通り（上部共通欄から取得）",
+                "メーカー": "記載通り（上部共通欄から取得）",
                 "端材": "記載あれば数値、なければ空文字",
-                "回数": "1回, 2, 3など",
-                "圧下1": "1番の数値",
-                "圧下2": "2番の数値",
-                "圧下3": "3番の数値",
-                "圧下4": "4番の数値",
-                "圧下5": "5番の数値",
-                "傾斜値_出側": "記載あれば数値、なければ空文字",
-                "傾斜値_入側": "記載あれば数値、なければ空文字",
-                "耳波1番": "なし, 大, 浮きなど",
-                "耳波5番": "なし, 大など",
-                "膨らみ": "なし, 両面, 表, 裏など",
-                "反り": "なし, 上反り, 下反りなど",
-                "寄り": "なし, 5番側, 1番側, 5番1ミリなど",
-                "カット断面": "真っすぐ, 山, 谷など",
-                "U字": "なし, U字, 逆U字など",
-                "レベラー前断面": "山小, 谷など",
-                "うねり": "なし, ありなど",
-                "ルーパー": "フラット, 1番耳波など",
-                "ビニール前": "弛み小, 小刻み耳波など",
+                "回数": "1回目, 2回目, 3回目など",
+                "圧下1": "ラベル「1番」の数値",
+                "圧下2": "ラベル「2番」の数値",
+                "圧下3": "ラベル「3番」の数値",
+                "圧下4": "ラベル「4番」の数値",
+                "圧下5": "ラベル「5番」の数値",
+                "傾斜値_出側": "ラベル「出側」の数値（なければ空文字）",
+                "傾斜値_入側": "ラベル「入側」の数値（なければ空文字）",
+                "耳波1番": "ラベル「耳波(1番)」の値（/はなし）",
+                "耳波5番": "ラベル「耳波(5番)」の値（/はなし）",
+                "膨らみ": "ラベル「膨らみ」の値（/はなし）",
+                "反り": "ラベル「反り」の値（/はなし）",
+                "寄り": "ラベル「寄り」の値（/はなし）",
+                "カット断面": "ラベル「カット断面」の値",
+                "U字": "ラベル「U字」の値（/はなし）",
+                "レベラー前断面": "ラベル「レベラー前断面」の値",
+                "うねり": "ラベル「うねり」の値（/はなし）",
+                "ルーパー": "ラベル「ルーパー」の値",
+                "ビニール前": "ラベル「ビニール前」の値",
                 "エンド処理": "仕掛 または 済（記載なければ仕掛）",
-                "板": "OK判定（〇=フラット、△=許容範囲、×=要調整）"
+                "板": "下部OK判定欄の記号（〇=フラット、△=許容範囲、×=要調整）"
               }}
             ]
             """
@@ -123,13 +128,18 @@ if uploaded_file:
 
 # --- 4. スマホ画面での確認・修正＆転記確定 ---
 if st.session_state.extracted_df is not None:
-    st.subheader("② 読み取り確認（タップで数値修正可）")
+    st.subheader(f"② 読み取り確認（計 {len(st.session_state.extracted_df)} 行）")
     edited_df = st.data_editor(st.session_state.extracted_df, num_rows="dynamic")
 
-    if st.button("③ スプレッドシートに転記確定", type="primary", use_container_width=True):
-        with st.spinner("シートへ書き込み中..."):
+    if st.button("③ スプレッドシートの下段に新規転記", type="primary", use_container_width=True):
+        with st.spinner("シートの最終行の下へ新規書き込み中..."):
             sheet = get_sheet()
             records = edited_df.fillna("").to_dict(orient="records")
+            
+            # タイムスタンプ列削除後、B列（鋼種）のデータが入っている最終行の次を取得
+            existing_col_b = sheet.col_values(2)
+            next_row = len(existing_col_b) + 1
+
             for r in records:
                 coil_no = str(r.get("コイル番号", "")).strip()
                 last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
@@ -139,8 +149,8 @@ if st.session_state.extracted_df is not None:
                 width = str(r.get("幅", "1000")).strip() or "1000"
                 tana = TANA_MASTER.get((steel, finish, thick, width), "")
 
-                row_34 = [
-                    "", last3, steel, finish, thick, width,
+                row_33 = [
+                    last3, steel, finish, thick, width,
                     r.get("商社", ""), coil_no, tana, r.get("メーカー", ""),
                     sheet_date_str, r.get("端材", ""), r.get("回数", ""),
                     r.get("圧下1", ""), r.get("圧下2", ""), r.get("圧下3", ""),
@@ -152,8 +162,9 @@ if st.session_state.extracted_df is not None:
                     r.get("ルーパー", ""), r.get("ビニール前", ""),
                     r.get("エンド処理", "仕掛"), 0, r.get("板", "")
                 ]
-                sheet.append_row(row_34, value_input_option="USER_ENTERED")
+                sheet.update(f"A{next_row}:AG{next_row}", [row_33], value_input_option="USER_ENTERED")
+                next_row += 1
 
             st.balloons()
-            st.success(f"{len(records)}件のデータを転記しました！")
+            st.success(f"{len(records)}行をスプレッドシートの最終行へ新規追加しました！")
             st.session_state.extracted_df = None
