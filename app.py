@@ -26,6 +26,10 @@ def get_sheet():
     gc = gspread.authorize(creds)
     return gc.open_by_key(SPREADSHEET_ID).get_worksheet(0)
 
+# マスターリスト（Googleフォーム準拠）
+SHOSHA_LIST = ["月星", "ナス", "NS", "阪和", "山伸", "東邦"]
+MAKER_LIST = ["山口周南", "日鉄鹿島", "JFE(西宮)", "冶金川崎", "JFE(千葉)"]
+
 # 棚番マスター（自動補完用）
 TANA_MASTER = {
     ("430", "№4", "0.8", "1000"): "J905", ("430", "№4", "1", "1000"): "J914",
@@ -71,7 +75,11 @@ if uploaded_file:
             【重要ルール1：複数回の分離】
             同じ日付「{target_date_str}」の中に「1回目」「2回目」「3回目」…と複数の試行（縦列）が書かれている場合は、絶対に1つにまとめず、試行回数ごとに別々のJSONオブジェクト（別行）に分けて出力してください。
 
-            【重要ルール2：行ズレの厳禁】
+            【重要ルール2：商社とメーカーの正式名称への変換】
+            - 商社は必ず次の6つの中から最も近い正式名称に変換してください: {SHOSHA_LIST}
+            - メーカーは必ず次の5つの中から最も近い正式名称に変換してください（例：かしま/鹿島→日鉄鹿島、周南/山口→山口周南、西宮→JFE(西宮)、川崎→冶金川崎、千葉→JFE(千葉)）: {MAKER_LIST}
+
+            【重要ルール3：行ズレの厳禁】
             左端にある項目名（5番〜1番の圧下、傾斜値、耳波1番、耳波5番、膨らみ、反り、寄り、カット断面、U字、レベラー前断面、うねり、ルーパー、ビニール前、OK判定）の横の罫線を正確にたどり、上下の行と絶対にズレないように読み取ってください。
             - 圧下調整の欄は上から順に「5番、4番、3番、2番、1番」の並びになっていることが多いので、左端の番号ラベルを必ず確認して対応する「圧下1」〜「圧下5」に入れてください。
             - 斜線「/」のみのマスは「なし」としてください。
@@ -86,9 +94,9 @@ if uploaded_file:
                 "仕上": "2B, №4, MD, BAなど（上部共通欄から取得）",
                 "板厚": "1.5など（上部共通欄から取得）",
                 "幅": "記載なければ1000",
-                "商社": "山伸, 阪和, NS, ナスなど（上部共通欄から取得）",
+                "商社": "月星, ナス, NS, 阪和, 山伸, 東邦 のいずれか",
                 "コイル番号": "記載通り（上部共通欄から取得）",
-                "メーカー": "記載通り（上部共通欄から取得）",
+                "メーカー": "山口周南, 日鉄鹿島, JFE(西宮), 冶金川崎, JFE(千葉) のいずれか",
                 "端材": "記載あれば数値、なければ空文字",
                 "回数": "1回目, 2回目, 3回目など",
                 "圧下1": "ラベル「1番」の数値",
@@ -128,15 +136,36 @@ if uploaded_file:
 
 # --- 4. スマホ画面での確認・修正＆転記確定 ---
 if st.session_state.extracted_df is not None:
-    st.subheader(f"② 読み取り確認（計 {len(st.session_state.extracted_df)} 行）")
-    edited_df = st.data_editor(st.session_state.extracted_df, num_rows="dynamic")
+    df = st.session_state.extracted_df
+    st.subheader(f"② 読み取り確認（計 {len(df)} 行）")
+
+    # 商社とメーカーのドロップダウン一括選択（記録表1枚で不変の項目）
+    col1, col2 = st.columns(2)
+    with col1:
+        detected_shosha = str(df.loc[0, "商社"]).strip() if "商社" in df.columns else ""
+        shosha_options = SHOSHA_LIST + ["その他（表で手入力）"]
+        default_s_idx = shosha_options.index(detected_shosha) if detected_shosha in SHOSHA_LIST else len(SHOSHA_LIST)
+        selected_shosha = st.selectbox("🏢 商社（全行一括）", shosha_options, index=default_s_idx)
+
+    with col2:
+        detected_maker = str(df.loc[0, "メーカー"]).strip() if "メーカー" in df.columns else ""
+        maker_options = MAKER_LIST + ["その他（表で手入力）"]
+        default_m_idx = maker_options.index(detected_maker) if detected_maker in MAKER_LIST else len(MAKER_LIST)
+        selected_maker = st.selectbox("🏭 メーカー（全行一括）", maker_options, index=default_m_idx)
+
+    # プルダウンで選ばれた値をデータフレームの全行に自動反映
+    if selected_shosha != "その他（表で手入力）":
+        df["商社"] = selected_shosha
+    if selected_maker != "その他（表で手入力）":
+        df["メーカー"] = selected_maker
+
+    edited_df = st.data_editor(df, num_rows="dynamic")
 
     if st.button("③ スプレッドシートの下段に新規転記", type="primary", use_container_width=True):
         with st.spinner("シートの最終行の下へ新規書き込み中..."):
             sheet = get_sheet()
             records = edited_df.fillna("").to_dict(orient="records")
             
-            # タイムスタンプ列削除後、B列（鋼種）のデータが入っている最終行の次を取得
             existing_col_b = sheet.col_values(2)
             next_row = len(existing_col_b) + 1
 
