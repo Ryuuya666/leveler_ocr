@@ -4,6 +4,7 @@ from google.genai import types
 from PIL import Image
 import json
 import datetime
+import re
 import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
@@ -51,6 +52,13 @@ TANA_MASTER = {
     ("316", "2B", "1.2", "1000"): "K983", ("316", "2B", "1", "1000"): "K985",
 }
 
+def clean_coil_no(raw_coil):
+    """コイル番号の先頭に商社名（NS, 月星, ナス等）が付いていたら除去する"""
+    s = str(raw_coil).strip()
+    # 先頭の商社名＋スペース（または直接連結）を除去
+    pattern = r"^(月星|ナス|NS|阪和|山伸|東邦|ﾅｽ|ﾄｳﾎｳ)\s*"
+    return re.sub(pattern, "", s, flags=re.IGNORECASE).strip()
+
 # --- 3. スマホ操作UI ---
 selected_date = st.date_input("記録日を選択（カレンダー）", value=datetime.date.today())
 target_date_str = f"{selected_date.month}/{selected_date.day}"
@@ -75,9 +83,11 @@ if uploaded_file:
             【重要ルール1：複数回の分離】
             同じ日付「{target_date_str}」の中に「1回目」「2回目」「3回目」…と複数の試行（縦列）が書かれている場合は、絶対に1つにまとめず、試行回数ごとに別々のJSONオブジェクト（別行）に分けて出力してください。
 
-            【重要ルール2：商社とメーカーの正式名称への変換】
-            - 商社は必ず次の6つの中から最も近い正式名称に変換してください: {SHOSHA_LIST}
-            - メーカーは必ず次の5つの中から最も近い正式名称に変換してください（例：かしま/鹿島→日鉄鹿島、周南/山口→山口周南、西宮→JFE(西宮)、川崎→冶金川崎、千葉→JFE(千葉)）: {MAKER_LIST}
+            【重要ルール2：コイル番号と商社の分離】
+            - 記録表の「コイル番号」欄には、先頭に商社名（例：「NS K6AS 095A」「月星 12345」「ナス 67890」）が一緒に書かれています。
+            - 先頭の商社名部分は「商社」欄へ入れ、「コイル番号」欄には**商社名を除いた純粋なコイル番号のみ（例：「K6AS 095A」）**を出力してください。
+            - 商社は次の6つの中から最も近い正式名称に変換してください: {SHOSHA_LIST}
+            - メーカーは次の5つの中から最も近い正式名称に変換してください（例：かしま/鹿島→日鉄鹿島、周南/山口→山口周南、西宮→JFE(西宮)、川崎→冶金川崎、千葉→JFE(千葉)）: {MAKER_LIST}
 
             【重要ルール3：行ズレの厳禁】
             左端にある項目名（5番〜1番の圧下、傾斜値、耳波1番、耳波5番、膨らみ、反り、寄り、カット断面、U字、レベラー前断面、うねり、ルーパー、ビニール前、OK判定）の横の罫線を正確にたどり、上下の行と絶対にズレないように読み取ってください。
@@ -95,7 +105,7 @@ if uploaded_file:
                 "板厚": "1.5など（上部共通欄から取得）",
                 "幅": "記載なければ1000",
                 "商社": "月星, ナス, NS, 阪和, 山伸, 東邦 のいずれか",
-                "コイル番号": "記載通り（上部共通欄から取得）",
+                "コイル番号": "先頭の商社名を除いた純粋なコイル番号のみ",
                 "メーカー": "山口周南, 日鉄鹿島, JFE(西宮), 冶金川崎, JFE(千葉) のいずれか",
                 "端材": "記載あれば数値、なければ空文字",
                 "回数": "1回目, 2回目, 3回目など",
@@ -132,14 +142,17 @@ if uploaded_file:
                 st.warning(f"「{target_date_str}」のデータが見つかりませんでした。")
                 st.session_state.extracted_df = None
             else:
-                st.session_state.extracted_df = pd.DataFrame(rows_data)
+                df_temp = pd.DataFrame(rows_data)
+                if "コイル番号" in df_temp.columns:
+                    df_temp["コイル番号"] = df_temp["コイル番号"].apply(clean_coil_no)
+                st.session_state.extracted_df = df_temp
 
 # --- 4. スマホ画面での確認・修正＆転記確定 ---
 if st.session_state.extracted_df is not None:
     df = st.session_state.extracted_df
     st.subheader(f"② 読み取り確認（計 {len(df)} 行）")
 
-    # 商社とメーカーのドロップダウン一括選択（記録表1枚で不変の項目）
+    # 商社とメーカーのドロップダウン一括選択
     col1, col2 = st.columns(2)
     with col1:
         detected_shosha = str(df.loc[0, "商社"]).strip() if "商社" in df.columns else ""
@@ -153,7 +166,6 @@ if st.session_state.extracted_df is not None:
         default_m_idx = maker_options.index(detected_maker) if detected_maker in MAKER_LIST else len(MAKER_LIST)
         selected_maker = st.selectbox("🏭 メーカー（全行一括）", maker_options, index=default_m_idx)
 
-    # プルダウンで選ばれた値をデータフレームの全行に自動反映
     if selected_shosha != "その他（表で手入力）":
         df["商社"] = selected_shosha
     if selected_maker != "その他（表で手入力）":
@@ -170,7 +182,7 @@ if st.session_state.extracted_df is not None:
             next_row = len(existing_col_b) + 1
 
             for r in records:
-                coil_no = str(r.get("コイル番号", "")).strip()
+                coil_no = clean_coil_no(r.get("コイル番号", ""))
                 last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
                 steel = str(r.get("鋼種", "")).strip()
                 finish = str(r.get("仕上", "")).strip()
