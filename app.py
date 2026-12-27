@@ -167,11 +167,12 @@ if uploaded_file:
             - 商社は次の6つから選択: {SHOSHA_LIST}
             - メーカーは次の5つから選択（かしま/鹿島→日鉄鹿島、周南/山口→山口周南、西宮→JFE(西宮)、川崎→冶金川崎、千葉→JFE(千葉)）: {MAKER_LIST}
             - 「寄り/エンド処理」行は、仕掛り中なら寄り表記（1/7、5/2、3＜8、12＞5 など）が書かれ、エンド処理済なら同じマスに「終」または判子押印が入ります。見えた通りそのまま「寄り_エンド処理」へ出力してください（判子が押されていれば "押印"、未記入や/だけなら "無し"）。
-            - 症状欄の記述（波/大、波/小、継/跳、継/山、平/、跳/、上/、下/、反/、両/、上小/下大、上大/下小、1/7、5/2、3＜8、12＞5、U/U、∩/∩、ー、\\、へ、へ逆、1、5、1/大 など）は文章へ変換せず、書かれた通りの短い記号でそのまま出力してください。
+            - 症状欄の記述（波/大、波/小、継/跳、継/山、平/、跳/、上/、下/、反/、両/、上小/下大、上大/下小、1/7、5/2、3＜8、12＞5、U/U、∩/∩、ー、\\、へ、へ逆、1、5、1/大、R/15、つ/13 など）は文章へ変換せず、書かれた通りの短い記号でそのまま出力してください。
             - 未記入または斜線「/」だけのマスは「無し」にしてください。
             - 仕上げの「No4」「No.4」は「№4」に統一してください。
 
-            出力は以下のJSONリスト形式のみにしてください。
+
+                        出力は以下のJSONリスト形式のみにしてください。
 
             [
               {{
@@ -202,10 +203,12 @@ if uploaded_file:
                 "ルーパー": "ラベル「ルーパー」の記述そのまま（未記入や/だけなら無し）",
                 "ビニール前": "ラベル「ビニール前」の記述そのまま（未記入や/だけなら無し）",
                 "ビニールガイド": "ラベル「ビニールガイド」の記述そのまま（1、5、1/大など。未記入や/だけなら無し）",
+                "内径座屈": "ラベル「内径座屈」の記述そのまま（R/15、つ/13など座屈型/最大浮き量。未記入や/だけなら無し）",
                 "板": "下部OK判定欄の記号（〇, △, ×）"
               }}
             ]
             """
+            
             response = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=(prompt, image),
@@ -218,7 +221,7 @@ if uploaded_file:
                 st.warning(f"「{target_date_str}」のデータが見つかりませんでした。")
                 st.session_state.extracted_df = None
             else:
-                formatted_rows = []
+                                formatted_rows = []
                 for r in rows_data:
                     row_clean = {
                         "鋼種": r.get("鋼種", ""),
@@ -244,7 +247,7 @@ if uploaded_file:
                         "反り": keep_raw_or_nashi(r.get("反り", "")),
                         "寄り/エンド処理": normalize_yori_or_end(
                             r.get("寄り_エンド処理", "")
-                                                ),
+                        ),
                         "カット断面": keep_raw_or_nashi(r.get("カット断面", "")),
                         "レベラー前断面": keep_raw_or_nashi(
                             r.get("レベラー前断面", "")
@@ -254,6 +257,7 @@ if uploaded_file:
                         "ビニールガイド": keep_raw_or_nashi(
                             r.get("ビニールガイド", "")
                         ),
+                        "内径座屈": keep_raw_or_nashi(r.get("内径座屈", "")),
                         "板": r.get("板", ""),
                     }
                     formatted_rows.append(row_clean)
@@ -378,47 +382,49 @@ if st.session_state.extracted_df is not None:
             existing_col_b = sheet1.col_values(2)
             next_row = len(existing_col_b) + 1
 
-            for r in records:
-                row_30 = [
-                    last3,
-                    steel,
-                    finish,
-                    thick,
-                    width,
-                    selected_shosha,
-                    coil_no,
-                    tana,
-                    selected_maker,
-                    sheet_date_str,
-                    r.get("端材", ""),
-                    r.get("回数", ""),
-                    r.get("圧下1", ""),
-                    r.get("圧下2", ""),
-                    r.get("圧下3", ""),
-                    r.get("圧下4", ""),
-                    r.get("圧下5", ""),
-                    r.get("傾斜値_出側", ""),
-                    r.get("傾斜値_入側", ""),
-                    prevent_sheet_date(r.get("耳波1番", "")),
-                    prevent_sheet_date(r.get("耳波5番", "")),
-                    prevent_sheet_date(r.get("膨らみ", "")),
-                    prevent_sheet_date(r.get("反り", "")),
-                    prevent_sheet_date(
-                        normalize_yori_or_end(r.get("寄り/エンド処理", ""))
-                    ),
-                    prevent_sheet_date(r.get("カット断面", "")),
-                    prevent_sheet_date(r.get("レベラー前断面", "")),
-                    prevent_sheet_date(r.get("ルーパー", "")),
-                    prevent_sheet_date(r.get("ビニール前", "")),
-                    prevent_sheet_date(r.get("ビニールガイド", "")),
-                    r.get("板", ""),
-                ]
-                sheet1.update(
-                    f"A{next_row}:AD{next_row}",
-                    [row_30],
-                    value_input_option="USER_ENTERED",
-                )
-                next_row += 1
+                        for r in records:
+            row_31 = [
+                last3,
+                steel,
+                finish,
+                thick,
+                width,
+                selected_shosha,
+                coil_no,
+                tana,
+                selected_maker,
+                sheet_date_str,
+                r.get("端材", ""),
+                r.get("回数", ""),
+                r.get("圧下1", ""),
+                r.get("圧下2", ""),
+                r.get("圧下3", ""),
+                r.get("圧下4", ""),
+                r.get("圧下5", ""),
+                r.get("傾斜値_出側", ""),
+                r.get("傾斜値_入側", ""),
+                prevent_sheet_date(r.get("耳波1番", "")),
+                prevent_sheet_date(r.get("耳波5番", "")),
+                prevent_sheet_date(r.get("膨らみ", "")),
+                prevent_sheet_date(r.get("反り", "")),
+                prevent_sheet_date(
+                normalize_yori_or_end(r.get("寄り/エンド処理", ""))
+                  ),
+                  prevent_sheet_date(r.get("カット断面", "")),
+                  prevent_sheet_date(r.get("レベラー前断面", "")),
+                  prevent_sheet_date(r.get("ルーパー", "")),
+                  prevent_sheet_date(r.get("ビニール前", "")),
+                  prevent_sheet_date(r.get("ビニールガイド", "")),
+                  prevent_sheet_date(r.get("内径座屈", "")),
+                  r.get("板", ""),
+              ]
+              sheet1.update(
+                  f"A{next_row}:AE{next_row}",
+                  [row_31],
+                  value_input_option="USER_ENTERED",
+              )
+              next_row += 1
+
 
             st.balloons()
             st.success(f"{len(records)}行を転記しました！")
