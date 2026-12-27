@@ -382,7 +382,7 @@ if st.session_state.extracted_df is not None:
             existing_col_b = sheet1.col_values(2)
             next_row = len(existing_col_b) + 1
 
-                        for r in records:
+            for r in records:
             row_31 = [
                 last3,
                 steel,
