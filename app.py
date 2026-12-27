@@ -383,48 +383,47 @@ if st.session_state.extracted_df is not None:
             next_row = len(existing_col_b) + 1
 
             for r in records:
-            row_31 = [
-                last3,
-                steel,
-                finish,
-                thick,
-                width,
-                selected_shosha,
-                coil_no,
-                tana,
-                selected_maker,
-                sheet_date_str,
-                r.get("端材", ""),
-                r.get("回数", ""),
-                r.get("圧下1", ""),
-                r.get("圧下2", ""),
-                r.get("圧下3", ""),
-                r.get("圧下4", ""),
-                r.get("圧下5", ""),
-                r.get("傾斜値_出側", ""),
-                r.get("傾斜値_入側", ""),
-                prevent_sheet_date(r.get("耳波1番", "")),
-                prevent_sheet_date(r.get("耳波5番", "")),
-                prevent_sheet_date(r.get("膨らみ", "")),
-                prevent_sheet_date(r.get("反り", "")),
-                prevent_sheet_date(
-                normalize_yori_or_end(r.get("寄り/エンド処理", ""))
-                  ),
-                  prevent_sheet_date(r.get("カット断面", "")),
-                  prevent_sheet_date(r.get("レベラー前断面", "")),
-                  prevent_sheet_date(r.get("ルーパー", "")),
-                  prevent_sheet_date(r.get("ビニール前", "")),
-                  prevent_sheet_date(r.get("ビニールガイド", "")),
-                  prevent_sheet_date(r.get("内径座屈", "")),
-                  r.get("板", ""),
-              ]
-              sheet1.update(
-                  f"A{next_row}:AE{next_row}",
-                  [row_31],
-                  value_input_option="USER_ENTERED",
-              )
-              next_row += 1
-
+                row_31 = [
+                    last3,
+                    steel,
+                    finish,
+                    thick,
+                    width,
+                    selected_shosha,
+                    coil_no,
+                    tana,
+                    selected_maker,
+                    sheet_date_str,
+                    r.get("端材", ""),
+                    r.get("回数", ""),
+                    r.get("圧下1", ""),
+                    r.get("圧下2", ""),
+                    r.get("圧下3", ""),
+                    r.get("圧下4", ""),
+                    r.get("圧下5", ""),
+                    r.get("傾斜値_出側", ""),
+                    r.get("傾斜値_入側", ""),
+                    prevent_sheet_date(r.get("耳波1番", "")),
+                    prevent_sheet_date(r.get("耳波5番", "")),
+                    prevent_sheet_date(r.get("膨らみ", "")),
+                    prevent_sheet_date(r.get("反り", "")),
+                    prevent_sheet_date(
+                        normalize_yori_or_end(r.get("寄り/エンド処理", ""))
+                    ),
+                    prevent_sheet_date(r.get("カット断面", "")),
+                    prevent_sheet_date(r.get("レベラー前断面", "")),
+                    prevent_sheet_date(r.get("ルーパー", "")),
+                    prevent_sheet_date(r.get("ビニール前", "")),
+                    prevent_sheet_date(r.get("ビニールガイド", "")),
+                    prevent_sheet_date(r.get("内径座屈", "")),
+                    r.get("板", ""),
+                ]
+                sheet1.update(
+                    f"A{next_row}:AE{next_row}",
+                    [row_31],
+                    value_input_option="USER_ENTERED",
+                )
+                next_row += 1
 
             st.balloons()
             st.success(f"{len(records)}行を転記しました！")
