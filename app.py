@@ -220,7 +220,7 @@ if uploaded_file:
             if not rows_data:
                 st.warning(f"「{target_date_str}」のデータが見つかりませんでした。")
                 st.session_state.extracted_df = None
-                        else:
+            else:
                 formatted_rows = []
                 for r in rows_data:
                     row_clean = {
