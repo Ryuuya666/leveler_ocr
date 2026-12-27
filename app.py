@@ -244,7 +244,7 @@ if uploaded_file:
                         "反り": keep_raw_or_nashi(r.get("反り", "")),
                         "寄り/エンド処理": normalize_yori_or_end(
                             r.get("寄り_エンド処理", "")
-                        ),
+                                                ),
                         "カット断面": keep_raw_or_nashi(r.get("カット断面", "")),
                         "レベラー前断面": keep_raw_or_nashi(
                             r.get("レベラー前断面", "")
@@ -257,156 +257,169 @@ if uploaded_file:
                         "板": r.get("板", ""),
                     }
                     formatted_rows.append(row_clean)
-if len(formatted_rows) > 1:
-hazai_vals = [
-str(x["端材"]).strip()
-for x in formatted_rows
-if str(x["端材"]).strip() != ""
-]
-if len(hazai_vals) > 1 and len(set(hazai_vals)) == 1:
-for i in range(len(formatted_rows) - 1):
-formatted_rows[i]["端材"] = ""
-st.session_state.extracted_df = pd.DataFrame(formatted_rows)
 
---- 4. スマホ画面での確認・修正＆転記確定 ---
+                if len(formatted_rows) > 1:
+                    hazai_vals = [
+                        str(x["端材"]).strip()
+                        for x in formatted_rows
+                        if str(x["端材"]).strip() != ""
+                    ]
+                    if len(hazai_vals) > 1 and len(set(hazai_vals)) == 1:
+                        for i in range(len(formatted_rows) - 1):
+                            formatted_rows[i]["端材"] = ""
 
+                st.session_state.extracted_df = pd.DataFrame(formatted_rows)
+
+
+# --- 4. スマホ画面での確認・修正＆転記確定 ---
 if st.session_state.extracted_df is not None:
-df = st.session_state.extracted_df.copy()
-st.subheader(f"② 読み取り確認（計 {len(df)} 行）")
-st.caption("記録表1枚で共通の項目（修正すると全行に一括反映）")
-c1, c2, c3 = st.columns(3)
-with c1:
-common_steel = st.text_input(
-"鋼種（材質）",
-value=str(df.loc[0, "鋼種"]).strip() if "鋼種" in df.columns else "",
-)
-with c2:
-common_finish = st.text_input(
-"仕上",
-value=str(df.loc[0, "仕上"]).strip() if "仕上" in df.columns else "",
-)
-with c3:
-common_thick = st.text_input(
-"板厚",
-value=str(df.loc[0, "板厚"]).strip() if "板厚" in df.columns else "",
-)
-c4, c5, c6 = st.columns(3)
-with c4:
-default_w = str(df.loc[0, "幅"]).strip() if "幅" in df.columns else "1000"
-common_width = st.text_input("幅", value=default_w or "1000")
-with c5:
-common_coil = st.text_input(
-"コイル番号",
-value=(
-str(df.loc[0, "コイル番号"]).strip()
-if "コイル番号" in df.columns
-else ""
-),
-)
-with c6:
-init_tana = str(df.loc[0, "棚番"]).strip() if "棚番" in df.columns else ""
-common_tana = st.text_input("棚番（空欄なら自動補完）", value=init_tana)
-c7, c8 = st.columns(2)
-with c7:
-detected_shosha = (
-str(df.loc[0, "商社"]).strip() if "商社" in df.columns else ""
-)
-shosha_options = SHOSHA_LIST + ["その他"]
-default_s_idx = (
-shosha_options.index(detected_shosha)
-if detected_shosha in SHOSHA_LIST
-else len(SHOSHA_LIST)
-)
-selected_shosha = st.selectbox(
-"🏢 商社", shosha_options, index=default_s_idx
-)
-with c8:
-detected_maker = (
-str(df.loc[0, "メーカー"]).strip() if "メーカー" in df.columns else ""
-)
-maker_options = MAKER_LIST + ["その他"]
-default_m_idx = (
-maker_options.index(detected_maker)
-if detected_maker in MAKER_LIST
-else len(MAKER_LIST)
-)
-selected_maker = st.selectbox(
-"🏭 メーカー", maker_options, index=default_m_idx
-)
-common_cols = [
-"鋼種",
-"仕上",
-"板厚",
-"幅",
-"商社",
-"コイル番号",
-"棚番",
-"メーカー",
-]
-row_cols = [c for c in df.columns if c not in common_cols]
-edited_df = st.data_editor(df[row_cols], num_rows="dynamic")
-if st.button(
-"③ スプレッドシートの下段に新規転記",
-type="primary",
-use_container_width=True,
-):
-with st.spinner("2ページ目の棚番一覧を照合して転記中..."):
-ss = get_spreadsheet()
-sheet1 = ss.get_worksheet(0)
-tana_master = load_tana_master_from_sheet2(ss)
-coil_no = clean_coil_no(common_coil)
-last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
-steel = str(common_steel).strip()
-finish = str(common_finish).strip()
-thick = normalize_thick(common_thick)
-width = str(common_width).strip() or "1000"
-tana = str(common_tana).strip() or tana_master.get(
-(steel, finish, thick, width), ""
-)
-records = edited_df.fillna("").to_dict(orient="records")
-existing_col_b = sheet1.col_values(2)
-next_row = len(existing_col_b) + 1
-for r in records:
-row_30 = [
-last3,
-steel,
-finish,
-thick,
-width,
-selected_shosha,
-coil_no,
-tana,
-selected_maker,
-sheet_date_str,
-r.get("端材", ""),
-r.get("回数", ""),
-r.get("圧下1", ""),
-r.get("圧下2", ""),
-r.get("圧下3", ""),
-r.get("圧下4", ""),
-r.get("圧下5", ""),
-r.get("傾斜値_出側", ""),
-r.get("傾斜値_入側", ""),
-prevent_sheet_date(r.get("耳波1番", "")),
-prevent_sheet_date(r.get("耳波5番", "")),
-prevent_sheet_date(r.get("膨らみ", "")),
-prevent_sheet_date(r.get("反り", "")),
-prevent_sheet_date(
-normalize_yori_or_end(r.get("寄り/エンド処理", ""))
-),
-prevent_sheet_date(r.get("カット断面", "")),
-prevent_sheet_date(r.get("レベラー前断面", "")),
-prevent_sheet_date(r.get("ルーパー", "")),
-prevent_sheet_date(r.get("ビニール前", "")),
-prevent_sheet_date(r.get("ビニールガイド", "")),
-r.get("板", ""),
-]
-sheet1.update(
-f"A{next_row}:AD{next_row}",
-[row_30],
-value_input_option="USER_ENTERED",
-)
-next_row += 1
-st.balloons()
-st.success(f"{len(records)}行を転記しました！")
-st.session_state.extracted_df = None
+    df = st.session_state.extracted_df.copy()
+    st.subheader(f"② 読み取り確認（計 {len(df)} 行）")
+    st.caption("記録表1枚で共通の項目（修正すると全行に一括反映）")
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        common_steel = st.text_input(
+            "鋼種（材質）",
+            value=str(df.loc[0, "鋼種"]).strip() if "鋼種" in df.columns else "",
+        )
+    with c2:
+        common_finish = st.text_input(
+            "仕上",
+            value=str(df.loc[0, "仕上"]).strip() if "仕上" in df.columns else "",
+        )
+    with c3:
+        common_thick = st.text_input(
+            "板厚",
+            value=str(df.loc[0, "板厚"]).strip() if "板厚" in df.columns else "",
+        )
+
+    c4, c5, c6 = st.columns(3)
+    with c4:
+        default_w = str(df.loc[0, "幅"]).strip() if "幅" in df.columns else "1000"
+        common_width = st.text_input("幅", value=default_w or "1000")
+    with c5:
+        common_coil = st.text_input(
+            "コイル番号",
+            value=(
+                str(df.loc[0, "コイル番号"]).strip()
+                if "コイル番号" in df.columns
+                else ""
+            ),
+        )
+
+    with c6:
+        init_tana = str(df.loc[0, "棚番"]).strip() if "棚番" in df.columns else ""
+        common_tana = st.text_input("棚番（空欄なら自動補完）", value=init_tana)
+
+    c7, c8 = st.columns(2)
+    with c7:
+        detected_shosha = (
+            str(df.loc[0, "商社"]).strip() if "商社" in df.columns else ""
+        )
+        shosha_options = SHOSHA_LIST + ["その他"]
+        default_s_idx = (
+            shosha_options.index(detected_shosha)
+            if detected_shosha in SHOSHA_LIST
+            else len(SHOSHA_LIST)
+        )
+        selected_shosha = st.selectbox(
+            "🏢 商社", shosha_options, index=default_s_idx
+        )
+    with c8:
+        detected_maker = (
+            str(df.loc[0, "メーカー"]).strip() if "メーカー" in df.columns else ""
+        )
+        maker_options = MAKER_LIST + ["その他"]
+        default_m_idx = (
+            maker_options.index(detected_maker)
+            if detected_maker in MAKER_LIST
+            else len(MAKER_LIST)
+        )
+        selected_maker = st.selectbox(
+            "🏭 メーカー", maker_options, index=default_m_idx
+        )
+
+    common_cols = [
+        "鋼種",
+        "仕上",
+        "板厚",
+        "幅",
+        "商社",
+        "コイル番号",
+        "棚番",
+        "メーカー",
+    ]
+
+    row_cols = [c for c in df.columns if c not in common_cols]
+    edited_df = st.data_editor(df[row_cols], num_rows="dynamic")
+
+    if st.button(
+        "③ スプレッドシートの下段に新規転記",
+        type="primary",
+        use_container_width=True,
+    ):
+        with st.spinner("2ページ目の棚番一覧を照合して転記中..."):
+            ss = get_spreadsheet()
+            sheet1 = ss.get_worksheet(0)
+            tana_master = load_tana_master_from_sheet2(ss)
+
+            coil_no = clean_coil_no(common_coil)
+            last3 = coil_no[-3:] if len(coil_no) >= 3 else coil_no
+            steel = str(common_steel).strip()
+            finish = str(common_finish).strip()
+            thick = normalize_thick(common_thick)
+            width = str(common_width).strip() or "1000"
+            tana = str(common_tana).strip() or tana_master.get(
+                (steel, finish, thick, width), ""
+            )
+
+            records = edited_df.fillna("").to_dict(orient="records")
+            existing_col_b = sheet1.col_values(2)
+            next_row = len(existing_col_b) + 1
+
+            for r in records:
+                row_30 = [
+                    last3,
+                    steel,
+                    finish,
+                    thick,
+                    width,
+                    selected_shosha,
+                    coil_no,
+                    tana,
+                    selected_maker,
+                    sheet_date_str,
+                    r.get("端材", ""),
+                    r.get("回数", ""),
+                    r.get("圧下1", ""),
+                    r.get("圧下2", ""),
+                    r.get("圧下3", ""),
+                    r.get("圧下4", ""),
+                    r.get("圧下5", ""),
+                    r.get("傾斜値_出側", ""),
+                    r.get("傾斜値_入側", ""),
+                    prevent_sheet_date(r.get("耳波1番", "")),
+                    prevent_sheet_date(r.get("耳波5番", "")),
+                    prevent_sheet_date(r.get("膨らみ", "")),
+                    prevent_sheet_date(r.get("反り", "")),
+                    prevent_sheet_date(
+                        normalize_yori_or_end(r.get("寄り/エンド処理", ""))
+                    ),
+                    prevent_sheet_date(r.get("カット断面", "")),
+                    prevent_sheet_date(r.get("レベラー前断面", "")),
+                    prevent_sheet_date(r.get("ルーパー", "")),
+                    prevent_sheet_date(r.get("ビニール前", "")),
+                    prevent_sheet_date(r.get("ビニールガイド", "")),
+                    r.get("板", ""),
+                ]
+                sheet1.update(
+                    f"A{next_row}:AD{next_row}",
+                    [row_30],
+                    value_input_option="USER_ENTERED",
+                )
+                next_row += 1
+
+            st.balloons()
+            st.success(f"{len(records)}行を転記しました！")
+            st.session_state.extracted_df = None
